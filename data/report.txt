@@ -1,0 +1,9 @@
+LIBRARY REPORT
+-------------------------
+Total Members: 4
+Total Book Copies: 3
+Issued Books: 2
+Available Books: 1
+Total Loans: 3
+Returned Books: 1
+Distinct Authors: 2
