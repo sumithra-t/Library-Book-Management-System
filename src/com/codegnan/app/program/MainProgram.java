@@ -2,9 +2,11 @@ package com.codegnan.app.program;
 
 import com.codegnan.app.model.Librarian;
 import com.codegnan.app.model.Member;
+import com.codegnan.app.model.User;
 import com.codegnan.app.service.FileManager;
 import com.codegnan.app.service.LibraryService;
 
+import java.util.Locale;
 import java.util.Scanner;
 
 /**
@@ -16,29 +18,28 @@ public class MainProgram {
     private static final LibraryService service = new LibraryService();
     private static final Librarian librarian = new Librarian();
 
-    private static boolean loadFailed = false;
-    private static boolean hasSessionChanges = false;
-
     public static void main(String[] args) {
-
-        FileManager.createDataFolder();
+        if (!FileManager.createDataFolder()) {
+            System.out.println("Unable to prepare data folder. Stopping normal operation.");
+            sc.close();
+            return;
+        }
 
         System.out.println("\n===== LOADING LIBRARY DATA =====");
-
         try {
             service.loadData();
         } catch (Exception e) {
-            loadFailed = true;
             System.out.println("Loading failed: " + e.getMessage());
-            System.out.println("Existing data files were preserved and will not be overwritten unless changes are saved.");
+            System.out.println("Please fix the data file and restart the application.");
+            sc.close();
+            return;
         }
 
         int choice;
-
         do {
             System.out.println("\n===== LIBRARY MANAGEMENT SYSTEM =====");
-            System.out.println("1. Librarian Menu");
-            System.out.println("2. Member Menu");
+            System.out.println("1. Librarian menu");
+            System.out.println("2. Member menu");
             System.out.println("0. Exit");
             System.out.print("Enter your choice: ");
 
@@ -47,38 +48,28 @@ public class MainProgram {
             switch (choice) {
                 case 1 -> showLibrarianMenu();
                 case 2 -> showMemberMenu();
-                case 0 -> {
-                    if (!loadFailed || hasSessionChanges) {
-                        service.saveData();
-                        System.out.println("Library data saved.");
-                    } else {
-                        System.out.println("Skipped saving to protect existing data files after load error.");
-                    }
-                    System.out.println("Thank you!");
-                }
+                case 0 -> System.out.println("Thank you!");
                 default -> System.out.println("Invalid choice. Try again.");
             }
-
         } while (choice != 0);
 
         sc.close();
     }
 
     public static void showLibrarianMenu() {
-
         System.out.println();
-        librarian.showProfile();
+        User currentUser = librarian;
+        currentUser.showProfile();
 
         int choice;
-
         do {
             System.out.println("\n===== LIBRARIAN MENU =====");
-            System.out.println("1. Register Member");
-            System.out.println("2. Add Book");
-            System.out.println("3. View Books");
-            System.out.println("4. Issue Book");
-            System.out.println("5. Return Book");
-            System.out.println("6. View Loans and Reports");
+            System.out.println("1. Register member");
+            System.out.println("2. Add book");
+            System.out.println("3. View books");
+            System.out.println("4. Issue book");
+            System.out.println("5. Return book");
+            System.out.println("6. View loans and reports");
             System.out.println("0. Back");
             System.out.print("Enter your choice: ");
 
@@ -92,12 +83,7 @@ public class MainProgram {
                     System.out.print("Enter department: ");
                     String department = readLineSafe();
 
-                    if (name.isBlank() || department.isBlank()) {
-                        System.out.println("Name and department are required.");
-                    } else if (service.registerMember(name, department)) {
-                        hasSessionChanges = true;
-                        service.saveData();
-                    }
+                    service.registerMember(name, department);
                 }
                 case 2 -> {
                     System.out.print("Enter book title: ");
@@ -106,15 +92,19 @@ public class MainProgram {
                     System.out.print("Enter author name: ");
                     String author = readLineSafe();
 
-                    service.showCategories();
-                    System.out.print("Enter category (name or 1-4): ");
-                    String category = readLineSafe();
+                    if (title.isBlank() || author.isBlank()) {
+                        System.out.println("Title and author are required.");
+                        break;
+                    }
+                    if (title.contains("|") || author.contains("|")) {
+                        System.out.println("Title and author cannot contain '|'.");
+                        break;
+                    }
 
-                    if (title.isBlank() || author.isBlank() || category.isBlank()) {
-                        System.out.println("Title, author, and category are required.");
-                    } else if (service.registerBook(title, author, category)) {
-                        hasSessionChanges = true;
-                        service.saveData();
+                    service.showCategories();
+                    String selectedCategory = readCategoryChoice(service.getCategories());
+                    if (selectedCategory != null) {
+                        service.addBook(title, author, selectedCategory);
                     }
                 }
                 case 3 -> service.showBooks();
@@ -125,34 +115,27 @@ public class MainProgram {
                     System.out.print("Enter Book ID: ");
                     int bookId = readInt();
 
-                    if (service.issueBook(memberId, bookId)) {
-                        hasSessionChanges = true;
-                        service.saveData();
-                    }
+                    service.issueBook(memberId, bookId);
                 }
                 case 5 -> {
                     System.out.print("Enter Loan ID: ");
                     int loanId = readInt();
 
-                    if (service.returnBook(loanId)) {
-                        hasSessionChanges = true;
-                        service.saveData();
-                    }
+                    service.returnBook(loanId);
                 }
                 case 6 -> {
                     service.showLoans();
-                    service.showReports();
+                    service.showReport();
+                    offerSaveReport();
                 }
                 case 0 -> System.out.println("Returning to Main Menu.");
                 default -> System.out.println("Invalid choice. Try again.");
             }
-
         } while (choice != 0);
     }
 
     public static void showMemberMenu() {
-
-        System.out.print("Enter Member ID: ");
+        System.out.print("Enter member ID: ");
         int memberId = readInt();
 
         Member member = service.findMember(memberId);
@@ -161,26 +144,25 @@ public class MainProgram {
             return;
         }
 
+        User currentUser = member;
         int choice;
-
         do {
             System.out.println("\n===== MEMBER MENU =====");
-            System.out.println("1. View My Profile");
-            System.out.println("2. View Books");
-            System.out.println("3. View My Borrowing History");
+            System.out.println("1. View my profile");
+            System.out.println("2. View books");
+            System.out.println("3. View my borrowing history");
             System.out.println("0. Back");
             System.out.print("Enter your choice: ");
 
             choice = readInt();
 
             switch (choice) {
-                case 1 -> member.showProfile();
+                case 1 -> currentUser.showProfile();
                 case 2 -> service.showBooks();
                 case 3 -> service.showMemberHistory(memberId);
                 case 0 -> System.out.println("Returning to Main Menu.");
                 default -> System.out.println("Invalid choice. Try again.");
             }
-
         } while (choice != 0);
     }
 
@@ -193,8 +175,46 @@ public class MainProgram {
             try {
                 return Integer.parseInt(input);
             } catch (NumberFormatException e) {
-                System.out.print("Please enter a valid number: ");
+                System.out.print("Invalid number. Please enter a valid number: ");
             }
+        }
+    }
+
+    private static String readCategoryChoice(String[] categories) {
+        System.out.print("Enter category choice (1-" + categories.length + "): ");
+        while (true) {
+            if (!sc.hasNextLine()) {
+                return null;
+            }
+            String input = sc.nextLine().trim();
+            try {
+                int choice = Integer.parseInt(input);
+                if (choice >= 1 && choice <= categories.length) {
+                    return categories[choice - 1];
+                }
+            } catch (NumberFormatException ignored) {
+                // Prompt again below
+            }
+            System.out.print("Invalid category choice. Enter 1-" + categories.length + ": ");
+        }
+    }
+
+    private static void offerSaveReport() {
+        System.out.print("Save report to report.txt? (y/n): ");
+        while (true) {
+            if (!sc.hasNextLine()) {
+                return;
+            }
+            String answer = sc.nextLine().trim().toLowerCase(Locale.ROOT);
+            if (answer.equals("y") || answer.equals("yes") || answer.equals("1")) {
+                service.saveReport();
+                return;
+            }
+            if (answer.equals("n") || answer.equals("no") || answer.equals("0")) {
+                System.out.println("Report not saved.");
+                return;
+            }
+            System.out.print("Invalid choice. Enter y or n: ");
         }
     }
 

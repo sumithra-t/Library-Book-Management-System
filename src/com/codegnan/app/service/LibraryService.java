@@ -21,32 +21,30 @@ public class LibraryService {
 
     public static final int MAX_ACTIVE_LOANS_PER_MEMBER = 2;
 
-    private final String[] categories = {
+    private static final String[] DEFAULT_CATEGORIES = {
             "Programming", "Science", "Literature", "Other"
     };
 
-    private List<Member> members = new ArrayList<>();
-    private List<Book> books = new ArrayList<>();
-    private List<Loan> loans = new ArrayList<>();
+    private final String[] categories;
+
+    private final ArrayList<Member> members = new ArrayList<>();
+    private final ArrayList<Book> books = new ArrayList<>();
+    private final ArrayList<Loan> loans = new ArrayList<>();
 
     private int nextMemberId = 1;
     private int nextBookId = 1;
     private int nextLoanId = 1;
 
-    public List<String> getCategories() {
-        return List.of(categories);
+    public LibraryService() {
+        this(DEFAULT_CATEGORIES);
     }
 
-    public List<Member> getMembers() {
-        return List.copyOf(members);
+    private LibraryService(String[] categories) {
+        this.categories = categories.clone();
     }
 
-    public List<Book> getBooks() {
-        return List.copyOf(books);
-    }
-
-    public List<Loan> getLoans() {
-        return List.copyOf(loans);
+    public String[] getCategories() {
+        return categories.clone();
     }
 
     public void showCategories() {
@@ -63,86 +61,54 @@ public class LibraryService {
             return false;
         }
 
-        Member member = new Member(nextMemberId, cleanName, cleanDepartment);
-        members.add(member);
+        Member newMember = new Member(nextMemberId, cleanName, cleanDepartment);
+        List<String> lines = serializeMembers(members);
+        lines.add(formatMemberLine(newMember));
 
-        System.out.println("Member registered successfully.");
-        System.out.println("Member ID: " + nextMemberId);
+        if (!FileManager.saveMembers(lines)) {
+            System.out.println("Member registration canceled because saving failed.");
+            return false;
+        }
 
+        members.add(newMember);
+        System.out.println("Member " + nextMemberId + " saved.");
+        System.out.println("Record saved.");
         nextMemberId++;
         return true;
     }
 
-    public boolean registerBook(String title, String author, String category) {
+    public boolean addBook(String title, String author, String categoryInput) {
         String cleanTitle = sanitizeField(title, "Book title");
         String cleanAuthor = sanitizeField(author, "Author name");
         if (cleanTitle == null || cleanAuthor == null) {
             return false;
         }
 
-        String resolvedCategory = resolveCategory(category);
+        String resolvedCategory = resolveCategory(categoryInput);
         if (resolvedCategory == null) {
-            System.out.println("Invalid book category. Choose 1-" + categories.length + " or a valid category name.");
+            System.out.println("Invalid book category. Choose 1-" + categories.length + ".");
             return false;
         }
 
-        Book book = new Book(nextBookId, cleanTitle, cleanAuthor, resolvedCategory);
-        books.add(book);
+        Book newBook = new Book(nextBookId, cleanTitle, cleanAuthor, resolvedCategory);
+        List<String> lines = serializeBooks(books);
+        lines.add(formatBookLine(newBook));
 
-        System.out.println("Book added successfully.");
-        System.out.println("Book ID: " + nextBookId);
+        if (!FileManager.saveBooks(lines)) {
+            System.out.println("Book addition canceled because saving failed.");
+            return false;
+        }
 
+        books.add(newBook);
+        System.out.println("Book " + nextBookId + " saved.");
+        System.out.println("Record saved.");
         nextBookId++;
         return true;
     }
 
-    public boolean addMember(Member member) {
-        if (member == null || member.getId() <= 0 || findMember(member.getId()) != null) {
-            return false;
-        }
-        if (containsUnsafeDelimiter(member.getName()) || containsUnsafeDelimiter(member.getDepartment())) {
-            return false;
-        }
-
-        members.add(member);
-        if (member.getId() >= nextMemberId) {
-            nextMemberId = member.getId() + 1;
-        }
-        return true;
-    }
-
-    public boolean addBook(Book book) {
-        if (book == null || book.getId() <= 0 || findBook(book.getId()) != null) {
-            return false;
-        }
-        if (containsUnsafeDelimiter(book.getTitle())
-                || containsUnsafeDelimiter(book.getAuthor())
-                || resolveCategory(book.getCategory()) == null) {
-            return false;
-        }
-
-        books.add(book);
-        if (book.getId() >= nextBookId) {
-            nextBookId = book.getId() + 1;
-        }
-        return true;
-    }
-
-    public void showMembers() {
-        if (members.isEmpty()) {
-            System.out.println("No members found.");
-            return;
-        }
-
-        for (Member member : members) {
-            member.showProfile();
-            System.out.println();
-        }
-    }
-
     public void showBooks() {
         if (books.isEmpty()) {
-            System.out.println("No books found.");
+            System.out.println("No records found.");
             return;
         }
 
@@ -151,18 +117,10 @@ public class LibraryService {
             if (isBookAvailable(book.getId())) {
                 System.out.println("Availability: Available");
             } else {
-                System.out.println("Availability: Issued");
+                System.out.println("Availability: Currently issued");
             }
             System.out.println();
         }
-    }
-
-    public int countAuthors() {
-        Set<String> authors = new HashSet<>();
-        for (Book book : books) {
-            authors.add(book.getAuthor().trim().toUpperCase(Locale.ROOT));
-        }
-        return authors.size();
     }
 
     public Member findMember(int memberId) {
@@ -174,33 +132,14 @@ public class LibraryService {
         return null;
     }
 
-    public Book findBook(int bookId) {
-        for (Book book : books) {
-            if (book.getId() == bookId) {
-                return book;
-            }
-        }
-        return null;
-    }
-
-    public boolean isBookAvailable(int bookId) {
-        for (Loan loan : loans) {
-            if (loan.getBookId() == bookId && loan.getStatus() == LoanStatus.ISSUED) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     public boolean issueBook(int memberId, int bookId) {
         Member member = findMember(memberId);
-        Book book = findBook(bookId);
-
         if (member == null) {
             System.out.println("Member not found.");
             return false;
         }
 
+        Book book = findBook(bookId);
         if (book == null) {
             System.out.println("Book not found.");
             return false;
@@ -223,33 +162,62 @@ public class LibraryService {
             return false;
         }
 
-        Loan loan = new Loan(nextLoanId, memberId, bookId);
-        loans.add(loan);
+        Loan newLoan = new Loan(nextLoanId, memberId, bookId);
+        List<String> lines = serializeLoans(loans);
+        lines.add(formatLoanLine(newLoan.getId(), newLoan.getMemberId(), newLoan.getBookId(), newLoan.getStatus()));
 
-        System.out.println("Book issued successfully. Loan ID: " + nextLoanId);
+        if (!FileManager.saveLoans(lines)) {
+            System.out.println("Book issue canceled because saving failed.");
+            return false;
+        }
+
+        loans.add(newLoan);
+        System.out.println("Loan " + nextLoanId + " saved. Status: ISSUED");
+        System.out.println("Record saved.");
         nextLoanId++;
         return true;
     }
 
     public boolean returnBook(int loanId) {
+        Loan targetLoan = null;
         for (Loan loan : loans) {
             if (loan.getId() == loanId) {
-                if (loan.markReturned()) {
-                    System.out.println("Book returned successfully.");
-                    return true;
-                }
-                System.out.println("Book is already returned.");
-                return false;
+                targetLoan = loan;
+                break;
             }
         }
 
-        System.out.println("Loan not found.");
-        return false;
+        if (targetLoan == null) {
+            System.out.println("Loan not found.");
+            return false;
+        }
+
+        if (targetLoan.getStatus() != LoanStatus.ISSUED) {
+            System.out.println("Loan is already returned.");
+            return false;
+        }
+
+        List<String> lines = new ArrayList<>();
+        for (Loan loan : loans) {
+            LoanStatus statusToWrite = (loan == targetLoan) ? LoanStatus.RETURNED : loan.getStatus();
+            lines.add(formatLoanLine(loan.getId(), loan.getMemberId(), loan.getBookId(), statusToWrite));
+        }
+
+        if (!FileManager.saveLoans(lines)) {
+            System.out.println("Book return canceled because saving failed.");
+            return false;
+        }
+
+        targetLoan.markReturned();
+        System.out.println("Loan " + targetLoan.getId() + " saved. Status: RETURNED");
+        System.out.println("Book " + targetLoan.getBookId() + " is now available.");
+        System.out.println("Record saved.");
+        return true;
     }
 
     public void showLoans() {
         if (loans.isEmpty()) {
-            System.out.println("No loan records found.");
+            System.out.println("No records found.");
             return;
         }
 
@@ -279,73 +247,44 @@ public class LibraryService {
         }
 
         if (!found) {
-            System.out.println("No borrowing history found.");
+            System.out.println("No records found.");
         }
     }
 
-    public void showReports() {
-        int issued = 0;
-        int returned = 0;
-
-        for (Loan loan : loans) {
-            if (loan.getStatus() == LoanStatus.ISSUED) {
-                issued++;
-            } else {
-                returned++;
-            }
-        }
-
-        int available = Math.max(0, books.size() - issued);
+    public void showReport() {
+        ReportTotals totals = calculateReportTotals();
 
         System.out.println("\n===== LIBRARY REPORT =====");
-        System.out.println("Total Members: " + members.size());
-        System.out.println("Total Book Copies: " + books.size());
-        System.out.println("Issued Books: " + issued);
-        System.out.println("Available Books: " + available);
-        System.out.println("Total Loans: " + loans.size());
-        System.out.println("Returned Books: " + returned);
-        System.out.println("Distinct Authors: " + countAuthors());
-
-        saveReport(issued, returned, available);
+        System.out.println("Total Members: " + totals.totalMembers);
+        System.out.println("Total Book Copies: " + totals.totalBooks);
+        System.out.println("Issued Books: " + totals.issuedBooks);
+        System.out.println("Available Books: " + totals.availableBooks);
+        System.out.println("Total Loans: " + totals.totalLoans);
+        System.out.println("Returned Books: " + totals.returnedLoans);
+        System.out.println("Distinct Authors: " + totals.distinctAuthors);
     }
 
-    private void saveReport(int issued, int returned, int available) {
+    public boolean saveReport() {
+        ReportTotals totals = calculateReportTotals();
         List<String> reportData = new ArrayList<>();
         reportData.add("LIBRARY REPORT");
         reportData.add("-------------------------");
-        reportData.add("Total Members: " + members.size());
-        reportData.add("Total Book Copies: " + books.size());
-        reportData.add("Issued Books: " + issued);
-        reportData.add("Available Books: " + available);
-        reportData.add("Total Loans: " + loans.size());
-        reportData.add("Returned Books: " + returned);
-        reportData.add("Distinct Authors: " + countAuthors());
+        reportData.add("Total Members: " + totals.totalMembers);
+        reportData.add("Total Book Copies: " + totals.totalBooks);
+        reportData.add("Issued Books: " + totals.issuedBooks);
+        reportData.add("Available Books: " + totals.availableBooks);
+        reportData.add("Total Loans: " + totals.totalLoans);
+        reportData.add("Returned Books: " + totals.returnedLoans);
+        reportData.add("Distinct Authors: " + totals.distinctAuthors);
 
-        if (FileManager.saveFile("report.txt", reportData)) {
-            System.out.println("Report saved to report.txt");
+        if (!FileManager.saveReport(reportData)) {
+            System.out.println("Report could not be saved.");
+            return false;
         }
-    }
 
-    public boolean saveData() {
-        List<String> memberData = new ArrayList<>();
-        for (Member member : members) {
-            memberData.add(member.getId() + "|" + member.getName() + "|" + member.getDepartment());
-        }
-        boolean membersSaved = FileManager.saveFile("members.txt", memberData);
-
-        List<String> bookData = new ArrayList<>();
-        for (Book book : books) {
-            bookData.add(book.getId() + "|" + book.getTitle() + "|" + book.getAuthor() + "|" + book.getCategory());
-        }
-        boolean booksSaved = FileManager.saveFile("books.txt", bookData);
-
-        List<String> loanData = new ArrayList<>();
-        for (Loan loan : loans) {
-            loanData.add(loan.getId() + "|" + loan.getMemberId() + "|" + loan.getBookId() + "|" + loan.getStatus());
-        }
-        boolean loansSaved = FileManager.saveFile("loans.txt", loanData);
-
-        return membersSaved && booksSaved && loansSaved;
+        System.out.println("Report saved to report.txt.");
+        System.out.println("Record saved.");
+        return true;
     }
 
     /**
@@ -366,7 +305,7 @@ public class LibraryService {
         int maxBookId = 0;
         int maxLoanId = 0;
 
-        List<String> memberData = FileManager.readFile("members.txt");
+        List<String> memberData = FileManager.loadMembers();
         for (int i = 0; i < memberData.size(); i++) {
             String line = memberData.get(i);
             if (line.isBlank()) {
@@ -386,7 +325,7 @@ public class LibraryService {
             maxMemberId = Math.max(maxMemberId, id);
         }
 
-        List<String> bookData = FileManager.readFile("books.txt");
+        List<String> bookData = FileManager.loadBooks();
         for (int i = 0; i < bookData.size(); i++) {
             String line = bookData.get(i);
             if (line.isBlank()) {
@@ -411,7 +350,7 @@ public class LibraryService {
             maxBookId = Math.max(maxBookId, id);
         }
 
-        List<String> loanData = FileManager.readFile("loans.txt");
+        List<String> loanData = FileManager.loadLoans();
         for (int i = 0; i < loanData.size(); i++) {
             String line = loanData.get(i);
             if (line.isBlank()) {
@@ -448,11 +387,11 @@ public class LibraryService {
                 loan.markReturned();
             } else {
                 if (!activeBooks.add(bookId)) {
-                    throw new IllegalArgumentException("Book has multiple active loans at line " + (i + 1));
+                    throw new IllegalArgumentException("Duplicate active book loan in loans.txt at line " + (i + 1));
                 }
                 int count = activeMemberCounts.getOrDefault(memberId, 0);
                 if (count >= MAX_ACTIVE_LOANS_PER_MEMBER) {
-                    throw new IllegalArgumentException("Member has more than two active loans at line " + (i + 1));
+                    throw new IllegalArgumentException("Member exceeds two active loans in loans.txt at line " + (i + 1));
                 }
                 activeMemberCounts.put(memberId, count + 1);
             }
@@ -461,14 +400,102 @@ public class LibraryService {
             maxLoanId = Math.max(maxLoanId, id);
         }
 
-        this.members = loadedMembers;
-        this.books = loadedBooks;
-        this.loans = loadedLoans;
-        this.nextMemberId = maxMemberId + 1;
-        this.nextBookId = maxBookId + 1;
-        this.nextLoanId = maxLoanId + 1;
+        members.clear();
+        members.addAll(loadedMembers);
+        books.clear();
+        books.addAll(loadedBooks);
+        loans.clear();
+        loans.addAll(loadedLoans);
+
+        nextMemberId = maxMemberId + 1;
+        nextBookId = maxBookId + 1;
+        nextLoanId = maxLoanId + 1;
 
         System.out.println("Library data loaded successfully.");
+    }
+
+    private Book findBook(int bookId) {
+        for (Book book : books) {
+            if (book.getId() == bookId) {
+                return book;
+            }
+        }
+        return null;
+    }
+
+    private boolean isBookAvailable(int bookId) {
+        for (Loan loan : loans) {
+            if (loan.getBookId() == bookId && loan.getStatus() == LoanStatus.ISSUED) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private int countAuthors() {
+        HashSet<String> authors = new HashSet<>();
+        for (Book book : books) {
+            authors.add(book.getAuthor().trim().toUpperCase(Locale.ROOT));
+        }
+        return authors.size();
+    }
+
+    private ReportTotals calculateReportTotals() {
+        int issued = 0;
+        int returned = 0;
+        for (Loan loan : loans) {
+            if (loan.getStatus() == LoanStatus.ISSUED) {
+                issued++;
+            } else {
+                returned++;
+            }
+        }
+        int available = Math.max(0, books.size() - issued);
+        return new ReportTotals(
+                members.size(),
+                books.size(),
+                issued,
+                available,
+                loans.size(),
+                returned,
+                countAuthors()
+        );
+    }
+
+    private List<String> serializeMembers(List<Member> source) {
+        List<String> lines = new ArrayList<>();
+        for (Member member : source) {
+            lines.add(formatMemberLine(member));
+        }
+        return lines;
+    }
+
+    private List<String> serializeBooks(List<Book> source) {
+        List<String> lines = new ArrayList<>();
+        for (Book book : source) {
+            lines.add(formatBookLine(book));
+        }
+        return lines;
+    }
+
+    private List<String> serializeLoans(List<Loan> source) {
+        List<String> lines = new ArrayList<>();
+        for (Loan loan : source) {
+            lines.add(formatLoanLine(loan.getId(), loan.getMemberId(), loan.getBookId(), loan.getStatus()));
+        }
+        return lines;
+    }
+
+    private String formatMemberLine(Member member) {
+        return member.getId() + "|" + member.getName() + "|" + member.getDepartment();
+    }
+
+    private String formatBookLine(Book book) {
+        return book.getId() + "|" + book.getTitle() + "|" + book.getAuthor() + "|" + book.getCategory();
+    }
+
+    private String formatLoanLine(int id, int memberId, int bookId, LoanStatus status) {
+        return id + "|" + memberId + "|" + bookId + "|" + status;
     }
 
     private String sanitizeField(String value, String fieldLabel) {
@@ -477,18 +504,11 @@ public class LibraryService {
             return null;
         }
         String trimmed = value.trim();
-        if (containsUnsafeDelimiter(trimmed)) {
+        if (trimmed.contains("|") || trimmed.contains("\n") || trimmed.contains("\r")) {
             System.out.println(fieldLabel + " cannot contain '|' or line breaks.");
             return null;
         }
         return trimmed;
-    }
-
-    private boolean containsUnsafeDelimiter(String value) {
-        return value == null || value.isBlank()
-                || value.contains("|")
-                || value.contains("\n")
-                || value.contains("\r");
     }
 
     private String resolveCategory(String input) {
@@ -498,15 +518,14 @@ public class LibraryService {
         String trimmed = input.trim();
 
         try {
-            int index = Integer.parseInt(trimmed);
-            if (index >= 1 && index <= categories.length) {
-                return categories[index - 1];
+            int choice = Integer.parseInt(trimmed);
+            if (choice >= 1 && choice <= categories.length) {
+                return categories[choice - 1];
             }
+            return null;
         } catch (NumberFormatException ignored) {
-            // Fall through to category name matching
+            return resolveCategoryNameOnly(trimmed);
         }
-
-        return resolveCategoryNameOnly(trimmed);
     }
 
     private String resolveCategoryNameOnly(String input) {
@@ -528,5 +547,16 @@ public class LibraryService {
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Invalid ID in " + fileName + " at line " + lineNumber);
         }
+    }
+
+    private record ReportTotals(
+            int totalMembers,
+            int totalBooks,
+            int issuedBooks,
+            int availableBooks,
+            int totalLoans,
+            int returnedLoans,
+            int distinctAuthors
+    ) {
     }
 }
